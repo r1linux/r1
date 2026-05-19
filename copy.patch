@@ -1,0 +1,49 @@
+--- ./scripts/xfind.sh	2026-05-18 16:54:16.115775917 +0200
++++ ./scripts/xfind.sh	2026-05-19 11:00:37.150845619 +0200
+@@ -1,5 +1,11 @@
+ #!/usr/bin/env bash
+-# --- T2-COPYRIGHT-NOTE-BEGIN ---
++# --- R1-COPYRIGHT-BEGIN ---
++# r1/scripts/xfind.sh
++# Copyright (C) 2026 The R1 SDE Project
++# SPDX-License-Identifier: GPL-2.0
++# --- R1-COPYRIGHT-END ---
++
++# --- R1-BEGIN ---
+ # T2 SDE: scripts/xfind.sh
+ # Copyright (C) 2004 - 2023 The T2 SDE Project
+ #
+@@ -8,7 +14,7 @@
+ #
+ # This program is free software; you can redistribute it and/or modify
+ # it under the terms of the GNU General Public License version 2.
+-# --- T2-COPYRIGHT-NOTE-END ---
++# --- R1-END ---
+ 
+ # Subversion has really big ".svn" subdirs. This has much better performance
+ # than the "find ... ! -path '*/.svn*' ! -path '*/CVS*' ..." used earlier
+--- ./scripts/parse-config	2026-05-19 10:55:46.270517240 +0200
++++ ./scripts/parse-config	2026-05-19 11:00:37.283847355 +0200
+@@ -1,3 +1,9 @@
++# --- R1-COPYRIGHT-BEGIN ---
++# r1/scripts/parse-config
++# Copyright (C) 2026 The R1 SDE Project
++# SPDX-License-Identifier: GPL-2.0
++# --- R1-COPYRIGHT-END ---
++
+ # This script sets environment settings and parses the
+ # configuration file config/$config/config
+ #
+--- ./scripts/Apply	2026-05-19 10:57:38.217948244 +0200
++++ ./scripts/Apply	2026-05-19 11:00:37.416849092 +0200
+@@ -1,4 +1,10 @@
+ #!/bin/sh
++# --- R1-COPYRIGHT-BEGIN ---
++# r1/scripts/Apply
++# Copyright (C) 2026 The R1 SDE Project
++# SPDX-License-Identifier: GPL-2.0
++# --- R1-COPYRIGHT-END ---
++
+ 
+ tmp=$(mktemp)
+ 

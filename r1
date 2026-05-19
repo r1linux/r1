@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# --- R2-COPYRIGHT-BEGIN ---
-# r2/r2
-# Copyright (C) 2023 - 2026 The R2 SDE Project
+# --- R1-COPYRIGHT-BEGIN ---
+# R1/./r1
+# Copyright (C) 2026 - 2026 The R1 SDE Project
+# Copyright (C) 2004 - 2025 The T2 SDE Project
+# Copyright (C) 1998 - 2003 ROCK Linux Project
 # SPDX-License-Identifier: GPL-2.0
-# --- R2-COPYRIGHT-END ---
-
+# --- R1-COPYRIGHT-END ---
 top=$(readlink -f $0)
 [ ! -e t2 -a "$top" ] && cd ${top%/*}
 

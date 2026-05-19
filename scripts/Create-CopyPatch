@@ -1,225 +1,236 @@
 #!/usr/bin/env bash
-# r1/scripts/Create-CopyPatch
-# Copyright (C) 2026 - 2026 The R1 SDE Project
-# Copyright (C) 2004 - 2025 The T2 SDE Project
-# Copyright (C) 1998 - 2003 ROCK Linux Project
-# SPDX-License-Identifier: GPL-2.0
-# --- R1-COPYRIGHT-END ---
 
-tmpfile=`mktemp`
-copynote=$tmpfile.note
-copynotepatch=$tmpfile.patch
-rocknote=$tmpfile.rock
-oldfile=$tmpfile.old
-newfile=$tmpfile.new
+set -e
 
-cat << EOT > $copynote
-r1/@@FILENAME@@
-@@COPYRIGHT@@
-EOT
+scriptdir=$(cd "$(dirname "$0")" && pwd)
+repo_root=$(cd "$scriptdir/.." && pwd)
 
-cp $copynote $copynotepatch
+search_root="${COPYRIGHT_ROOT:-$repo_root}"
 
-cat << EOT >> $copynote
+cd "$search_root"
+
+thisyear=$(date +%Y)
+
+mode="patch"
+
+if [ "$1" = "--apply" ]; then
+    mode="apply"
+    shift
+fi
+
+tmpdir=$(mktemp -d)
+
+cleanup() {
+    rm -rf "$tmpdir"
+}
+trap cleanup EXIT
+
+generate_header() {
+    local file="$1"
+
+    cat <<EOF
+R1/$file
+Copyright (C) 2026 - $thisyear The R1 SDE Project
+Copyright (C) 2004 - 2025 The T2 SDE Project
+Copyright (C) 1998 - 2003 ROCK Linux Project
 SPDX-License-Identifier: GPL-2.0
-EOT
+EOF
+}
 
-cat << EOT >> $copynotepatch
-SPDX-License-Identifier: GPL-2.0 or patched project license
-EOT
+find_targets() {
+    local roots=""
+    local d
 
-echo "Creating copy.patch ..." >&2
+    if [ $# -eq 0 ]; then
+        for d in .; do
+            [ -e "$d" ] && roots="$roots $d"
+        done
+    else
+        for d in "$@"; do
+            [ -e "$d" ] && roots="$roots $d"
+        done
+    fi
 
-usesvn=
-if [ "$1" = "-svn" ]; then
-	usesvn=1; shift
-fi
+    [ -z "$roots" ] && return 0
 
-if [ $# = 0 ]; then
-    set architecture misc package scripts target
-else
-    # check if file or package name was given
-    files=
-    for i; do
-	if [ -f $i -o -d $i ]; then
-	    files="$files ${i#./}"
-	elif [ -d package/*/$i ]; then
-	    for each in `echo package/*/$i`; do
-		[[ $each = *~ ]] && continue
-		files="$files $each/."
-	    done
-	else
-	    echo Cannot find \'$i\', ignoring. 1>&2
-	fi
-    done
-    set -- $files
-    [ $# = 0 ] && exit
-fi
+    find $roots \
+        \( \
+            -name .git -o \
+            -name .svn -o \
+            -name CVS -o \
+            -name .hg -o \
+            -name node_modules -o \
+            -name dist -o \
+            -name build \
+        \) -prune -o \
+        \( \
+            -type f \
+            ! -name '*~' \
+            ! -name '*.o' \
+            ! -name '*.a' \
+            ! -name '*.so' \
+            ! -name '*.pyc' \
+            ! -name '*.swp' \
+            ! -name '*.patch' \
+            ! -name '*.diff' \
+        \) -print
+}
 
-bash scripts/xfind.sh $* -type f ! -name "*~" ! -name Create-CopyPatch | sed 's,/\./,/,g' |
-while read filename; do
-	# determine the comment mode first
-	mode=none
-	case "$filename" in
-		*.cache) mode=skip	;;
-		*/Makefile|*.sh|*.pl|*.in|*.hlp|*.desc|*.conf) mode=sh ;;
-		*.cron|*.postinstall|*.init) mode=sh ;;
-		*.h|*.c|*.cc|*.cpp|*.lex|*.y|*.spec|*.tcx|*.tmpl|*.tcc) mode=c ;;
-		*.lua) mode=lua ;;
-		*scripts/[A-Z][a-z-]*|*/parse-config*) mode=sh ;;
-		*patch|*diff|*patch.*) mode=sh ;;
-		*m4) mode=m4 ;;
-	esac
+detect_comment_style() {
 
-	#echo "Mode type: $mode"
+    case "$1" in
+        *.sh|*.bash|*.pl|*.py|*.rb|*.in|*.conf|*.desc|*.init|*.cron)
+            echo "#"
+            return
+            ;;
 
-	grep -q -- '--- NO-\(R1\|T2\)-COPYRIGHT.* ---' "$filename" && continue
+        *.c|*.h|*.cc|*.cpp|*.hpp|*.java)
+            echo "c"
+            return
+            ;;
 
-	case "$mode" in
-		skip)	continue ;;
-		none)
-			if head -n 1 "$filename" | grep -q '^#!'; then
-				mode=sh
-			else
-				case "`sed -n 's/^ *\([^ ]\+\) .*COPYRIGHT-.*BEGIN .*/\1/p' "$filename"`" in
-					"#") mode=sh ;;
-					"*") mode=c ;;
-				esac
-			fi
+        *.lua)
+            echo "--"
+            return
+            ;;
+    esac
 
-			if [ "$mode" == none ]; then
-				echo "Unknown type for $filename" 1>&2
-				continue
-			fi
-	esac
+    # shebang detection
+    if head -n1 "$1" | grep -q '^#!'; then
+        echo "#"
+        return
+    fi
 
-	# make a copy in the case we have no matching conditional below
-	sed 's,\(T2\|R1\)-COPYRIGHT-NOTE,R1,g' "$filename" > "$oldfile"
+    # existing comment marker detection
+    if grep -q '^#' "$1"; then
+        echo "#"
+        return
+    fi
 
-	tag=$(sed -n -e '/^\(.*\)--- R1*BEGIN ---.*/{s//\1/;p;q;}' "$oldfile")
-	#[ "$tag" = "[COPY] " ] && tag="# "
-	thisyear=`date +%Y`
+    if grep -q '^/\*' "$1"; then
+        echo "c"
+        return
+    fi
 
-	if [ -n "$tag" ]; then
-		# has a note, catch copyrights
-		oldcopyright=`sed -e '/--- R1*BEGIN ---/,/--- R1-.*END ---/!d' \
-		 	-e '/.*\(Copyright (C) .*\)/!d;s//\1/;' \
-			-e 's/Clifford Wolf/ROCK Linux Project/' \
-			$oldfile`
-	else
-		oldcopyright=
-	fi
+    if grep -q '^--' "$1"; then
+        echo "--"
+        return
+    fi
 
-	if echo "$oldcopyright" | grep -q 'R1 SDE'; then
-		# if has R1 copyright, renew if necesary
-		since=$(echo "$oldcopyright" | sed -n -e 's,.* (C) \([^ ]*\) .*R1 SDE.*,\1,p')
+    echo ""
+}
 
-		if [ $since -lt $thisyear ]; then
-			copyright=`echo "$oldcopyright" | sed -e \
-			"s,.*R1 SDE.*,Copyright (C) $since - $thisyear The R1 SDE Project,"`
-		else
-			copyright="$oldcopyright"
-		fi
-	else
-		# else, add one...
-		if [ "$usesvn" = 1 ]; then
-			since=`TZ=UTC svn log -q "$filename" 2> /dev/null |
-				grep -a '^r' | tail -n 1 | cut -d'|' -f3 | cut -c2-5`
+insert_header() {
+    local file="$1"
+    local style="$2"
+    local tmp="$3"
 
-			# but until 2003 we were ROCK Linux, so
-			if [ ${since:-2004} -lt 2004 ]; then
-				oldcopyright="Copyright (C) $since - 2003 ROCK Linux Project"
-				since=2004
-				fi
-			if [ $since -lt $thisyear ]; then
-				copyright=`echo "$oldcopyright" | sed -e \
-				"s,.*R1 SDE.*,Copyright (C) $since - $thisyear The R1 SDE Project,"`
-			else
-				copyright="$oldcopyright"
-			fi
-		else
-			since=$thisyear
-		fi
+    if [ "$style" = "#" ]; then
 
-		# prepare a copyright tag
-		if [ ${since:-1} -lt $thisyear ]; then
-			copyright="Copyright (C) ${since:-ESVNTO} - $thisyear The R1 SDE Project"
-		else
-			copyright="Copyright (C) $thisyear The R1 SDE Project"
-		fi
-		copyright="$copyright${oldcopyright:+\\n$oldcopyright}"
-	fi
+        {
+            if head -n1 "$file" | grep -q '^#!'; then
+                head -n1 "$file"
+                echo "# --- R1-COPYRIGHT-BEGIN ---"
+                generate_header "$file" | sed 's/^/# /'
+                echo "# --- R1-COPYRIGHT-END ---"
+                tail -n +2 "$file"
+            else
+                echo "# --- R1-COPYRIGHT-BEGIN ---"
+                generate_header "$file" | sed 's/^/# /'
+                echo "# --- R1-COPYRIGHT-END ---"
+                cat "$file"
+            fi
+        } > "$tmp"
 
-	action='i'
-	pretag= posttag=
-	if [ -z "$tag" ]; then
-		# doesn't have a note
-		if head -n 1 "$filename" | grep -a -q '^#!'; then
-			action='a'
-		fi
-		case "$mode" in
-			sh)
-				tag="# "
-				;;
-			c)
-				pretag='/*' posttag=' */'
-				tag=' * '
-				;;
-			m4)
-				tag="dnl "
-				;;
-			lua)
-				tag="-- "
-				;;
-		esac
+    elif [ "$style" = "c" ]; then
 
-		# insert one
-		sed -i "1 $action\\
-${pretag:+$pretag\\
-}$tag--- R1-COPYRIGHT-BEGIN ---\\
-$tag--- R1-COPYRIGHT-END ---\\
-${posttag:+$posttag\\
-}" $oldfile
-	fi
+        {
+            echo "/*"
+            echo " * --- R1-COPYRIGHT-BEGIN ---"
+            generate_header "$file" | sed 's/^/ * /'
+            echo " * --- R1-COPYRIGHT-END ---"
+            echo " */"
+            cat "$file"
+        } > "$tmp"
 
-	mangled_filename=`echo "$filename" |
-		sed 's,package/\([^/]*\)/\(.*\),package/*/\2,'`
+    elif [ "$style" = "--" ]; then
 
-	#echo BEFORE
-	#cat $oldfile
+        {
+            echo "-- --- R1-COPYRIGHT-BEGIN ---"
+            generate_header "$file" | sed 's/^/-- /'
+            echo "-- --- R1-COPYRIGHT-END ---"
+            cat "$file"
+        } > "$tmp"
 
-	if [ "$tag" ]; then
-	    # implant R1 copy note
-	    {
-		grep -a -B 1000000 -- '--- R1-COPYRIGHT-.*BEGIN ---' $oldfile
-		{
-		if [ "$filename" != "${filename%/*.diff}" -o \
-		     "$filename" != "${filename%/*.patch}" -o \
-		     "$filename" != "${filename%/*.patch.*}" ]; then
-			sed -e "s,@@FILENAME@@,$mangled_filename,; \
-				s,@@COPYRIGHT@@,${copyright//
-/\\n},;"  $copynotepatch
-		else
-			sed -e "s,@@FILENAME@@,$mangled_filename,; \
-				s,@@COPYRIGHT@@,${copyright//
-/\\n},;"  $copynote
-		fi
-		# we need a separated sed call because $rockcopyright adds a new line
-		} | sed -e "s,^,$tag,"
+    else
+        cp "$file" "$tmp"
+    fi
+}
 
-		grep -a -A 1000000 -- '--- R1-COPYRIGHT-.*END ---' $oldfile
-	    } > $newfile
+update_existing_header() {
+    local file="$1"
+    local tmp="$2"
 
-	    # create the difference
-	    if ! cmp -s $oldfile $newfile; then
-		echo "Creating patch for $filename." >&2
-		diff -ua "./$filename" $newfile |
-			sed -e "2 s,$newfile,./$filename,"
-	    fi
-	else
-		echo "WARNING: No Copyright tags in $filename found!" >&2
-	fi
+    awk -v year="$thisyear" '
+    BEGIN {
+        inside=0
+    }
+
+    /R1-COPYRIGHT-BEGIN/ {
+        inside=1
+        print
+        print "# R1/" FILENAME
+        print "# Copyright (C) 2026 - " year " The R1 SDE Project"
+        print "# Copyright (C) 2004 - 2025 The T2 SDE Project"
+        print "# Copyright (C) 1998 - 2003 ROCK Linux Project"
+        print "# SPDX-License-Identifier: GPL-2.0"
+        next
+    }
+
+    /R1-COPYRIGHT-END/ {
+        inside=0
+        print
+        next
+    }
+
+    inside {
+        next
+    }
+
+    {
+        print
+    }
+    ' "$file" > "$tmp"
+}
+
+echo "Processing copyright headers..." >&2
+
+find_targets "$@" | while read -r file; do
+
+    grep -q 'NO-R1-COPYRIGHT' "$file" && continue
+
+    style=$(detect_comment_style "$file")
+
+    [ -z "$style" ] && continue
+
+    tmp="$tmpdir/$(basename "$file").new"
+
+    if grep -q 'R1-COPYRIGHT-BEGIN' "$file"; then
+        update_existing_header "$file" "$tmp"
+    else
+        insert_header "$file" "$style" "$tmp"
+    fi
+
+    if ! cmp -s "$file" "$tmp"; then
+
+        if [ "$mode" = "apply" ]; then
+            echo "Updating $file" >&2
+            cp "$tmp" "$file"
+        else
+            echo "Creating patch for $file" >&2
+            diff -ua "$file" "$tmp" || true
+        fi
+
+    fi
+
 done
-
-rm -f $tmpfile{,.note,.patch,.rock,.old,.new}
-
